@@ -26,6 +26,7 @@ These are only the patches in `personal/patches` and `personal/stamp.mjs`:
 - updates must be strictly newer;
 - the sidebar label and tooltip, and the release-notes link going to this build's release;
 - "What's New" doesn't open by itself after every build;
+- upstream's "this nightly is unstable, switch to stable" warning never shows, since this build can't switch to stable;
 - [`personal/installer-hooks.nsh`](personal/installer-hooks.nsh) runs [`personal/dmm-backup.ps1`](personal/dmm-backup.ps1) before installing.
 
 ## Going back to official

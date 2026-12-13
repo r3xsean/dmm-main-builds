@@ -109,6 +109,7 @@ jobs:
           grep 'version_comparator' apps/desktop/src-tauri/src/app_updates.rs | tail -n 1 | grep -q 'release.version > current'
           grep -q 'VITE_DMM_PERSONAL_LABEL' apps/desktop/src/lib/app-version-display.ts
           grep -q 'VITE_DMM_PERSONAL_VERSION' apps/desktop/src/hooks/use-whats-new.ts
+          grep -q 'VITE_DMM_PERSONAL_VERSION' apps/desktop/src/hooks/use-nightly-advisory.ts
 
       - name: Stamp version, labels and config
         shell: bash

@@ -1,21 +1,21 @@
 diff --git a/apps/desktop/src-tauri/src/app_updates.rs b/apps/desktop/src-tauri/src/app_updates.rs
-index f02adea0..2dde4d70 100644
+index 34606a789..7b683a507 100644
 --- a/apps/desktop/src-tauri/src/app_updates.rs
 +++ b/apps/desktop/src-tauri/src/app_updates.rs
-@@ -121,6 +121,8 @@ pub async fn check_app_update(webview: tauri::Webview<AppRuntime>) -> UpdateChec
-       builder = builder
-         .version_comparator(|current, release| nightly_offers_release(&current, &release.version));
-     }
+@@ -132,6 +132,8 @@ pub async fn check_app_update(webview: tauri::Webview<AppRuntime>) -> UpdateChec
+     builder = builder.version_comparator(move |current, release| {
+       channel_offers_release(channel, &current, &release.version)
+     });
 +    // dmm-main-builds: replaces the rule above; only ever move to a strictly newer personal build.
 +    builder = builder.version_comparator(|current, release| release.version > current);
      builder.build()?.check().await
    };
    let outcome = match check.await {
 diff --git a/apps/desktop/src-tauri/src/updater_channel.rs b/apps/desktop/src-tauri/src/updater_channel.rs
-index d52267a5..5decd945 100644
+index 766606946..fc139d5ac 100644
 --- a/apps/desktop/src-tauri/src/updater_channel.rs
 +++ b/apps/desktop/src-tauri/src/updater_channel.rs
-@@ -23,7 +23,16 @@ const CEF_NIGHTLY_ENDPOINTS: [&str; 2] = [
+@@ -32,7 +32,16 @@ const CEF_NIGHTLY_ENDPOINTS: [&str; 2] = [
    "https://github.com/deadlock-mod-manager/deadlock-mod-manager/releases/download/nightly/latest-cef.json",
  ];
  
@@ -33,8 +33,21 @@ index d52267a5..5decd945 100644
    match channel {
      UpdateChannel::Stable => {
        if cfg!(feature = "cef") {
+diff --git a/apps/desktop/src/hooks/use-nightly-advisory.ts b/apps/desktop/src/hooks/use-nightly-advisory.ts
+index 74269ca56..8650f03f9 100644
+--- a/apps/desktop/src/hooks/use-nightly-advisory.ts
++++ b/apps/desktop/src/hooks/use-nightly-advisory.ts
+@@ -12,5 +12,8 @@ export const useRecommendedStableVersion = (): string | undefined => {
+   const { version } = useAbout();
+   const { data: flags = [] } = useFeatureFlags();
+   if (!version || !isNightlyBuildVersion(version)) return undefined;
++  // dmm-main-builds: personal builds only update from the personal feed, so
++  // switching to stable from here can't work.
++  if (import.meta.env.VITE_DMM_PERSONAL_VERSION) return undefined;
+   return readStringFlag(flags, "nightly-advisory") || undefined;
+ };
 diff --git a/apps/desktop/src/hooks/use-whats-new.ts b/apps/desktop/src/hooks/use-whats-new.ts
-index 66f5f27b..a823fc64 100644
+index 66f5f27b7..a823fc64b 100644
 --- a/apps/desktop/src/hooks/use-whats-new.ts
 +++ b/apps/desktop/src/hooks/use-whats-new.ts
 @@ -30,6 +30,12 @@ export const useWhatsNew = () => {
@@ -51,10 +64,10 @@ index 66f5f27b..a823fc64 100644
      // 1. No version has been seen before (first time user)
      // 2. Current release is different from the last seen release
 diff --git a/apps/desktop/src/lib/app-version-display.ts b/apps/desktop/src/lib/app-version-display.ts
-index b636c337..c14f43a7 100644
+index 7c0348164..fc4dd587b 100644
 --- a/apps/desktop/src/lib/app-version-display.ts
 +++ b/apps/desktop/src/lib/app-version-display.ts
-@@ -3,10 +3,20 @@ import { GITHUB_REPO } from "./constants";
+@@ -4,8 +4,15 @@ import { GITHUB_REPO } from "./constants";
  
  const NIGHTLY_VERSION = /^(\d+\.\d+\.\d+)-nightly\.(\d{8})\.([0-9a-f]+)$/i;
  
@@ -69,6 +82,11 @@ index b636c337..c14f43a7 100644
 -  NIGHTLY_VERSION.test(version);
 +  isPersonalVersion(version) || NIGHTLY_VERSION.test(version);
  
+ export const getNightlyBuildDate = (version: string): Date | undefined => {
+   const stamp = version.match(NIGHTLY_VERSION)?.[2];
+@@ -13,6 +20,9 @@ export const getNightlyBuildDate = (version: string): Date | undefined => {
+ };
+ 
  export const getDisplaySemver = (version: string): string => {
 +  if (isPersonalVersion(version) && PERSONAL_LABEL) {
 +    return PERSONAL_LABEL;
@@ -76,7 +94,7 @@ index b636c337..c14f43a7 100644
    const match = version.match(NIGHTLY_VERSION);
    if (match?.[1]) {
      return match[1];
-@@ -22,6 +32,9 @@ export const getReleaseNotesUrl = (version?: string): string => {
+@@ -28,6 +38,9 @@ export const getReleaseNotesUrl = (version?: string): string => {
    if (!version) {
      return `${WEB_URL}/changelog`;
    }
