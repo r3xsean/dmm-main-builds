@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src-tauri/src/app_updates.rs b/apps/desktop/src-tauri/src/app_updates.rs
-index 34606a789..7b683a507 100644
+index 211a5f737..e13e8ec61 100644
 --- a/apps/desktop/src-tauri/src/app_updates.rs
 +++ b/apps/desktop/src-tauri/src/app_updates.rs
 @@ -132,6 +132,8 @@ pub async fn check_app_update(webview: tauri::Webview<AppRuntime>) -> UpdateChec
@@ -12,11 +12,11 @@ index 34606a789..7b683a507 100644
    };
    let outcome = match check.await {
 diff --git a/apps/desktop/src-tauri/src/updater_channel.rs b/apps/desktop/src-tauri/src/updater_channel.rs
-index 766606946..fc139d5ac 100644
+index 328096b47..e30b0e897 100644
 --- a/apps/desktop/src-tauri/src/updater_channel.rs
 +++ b/apps/desktop/src-tauri/src/updater_channel.rs
-@@ -32,7 +32,16 @@ const CEF_NIGHTLY_ENDPOINTS: [&str; 2] = [
-   "https://github.com/deadlock-mod-manager/deadlock-mod-manager/releases/download/nightly/latest-cef.json",
+@@ -23,7 +23,16 @@ const MACOS_NIGHTLY_ENDPOINTS: [&str; 2] = [
+   "https://github.com/deadlock-mod-manager/deadlock-mod-manager/releases/download/nightly/latest-macos.json",
  ];
  
 -pub(crate) fn endpoints_for(channel: &UpdateChannel) -> &'static [&'static str] {
@@ -30,9 +30,9 @@ index 766606946..fc139d5ac 100644
 +
 +#[allow(dead_code)]
 +fn upstream_endpoints_for(channel: &UpdateChannel) -> &'static [&'static str] {
-   match channel {
-     UpdateChannel::Stable => {
-       if cfg!(feature = "cef") {
+   match (channel, cfg!(target_os = "macos")) {
+     (UpdateChannel::Stable, true) => &MACOS_STABLE_ENDPOINTS,
+     (UpdateChannel::Nightly, true) => &MACOS_NIGHTLY_ENDPOINTS,
 diff --git a/apps/desktop/src/hooks/use-nightly-advisory.ts b/apps/desktop/src/hooks/use-nightly-advisory.ts
 index 74269ca56..8650f03f9 100644
 --- a/apps/desktop/src/hooks/use-nightly-advisory.ts

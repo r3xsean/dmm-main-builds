@@ -119,17 +119,50 @@ jobs:
           OVERLAY: ${{ runner.temp }}/personal.tauri.conf.json
         run: node .personal-repo/personal/stamp.mjs
 
+      # Upstream builds with CEF since Tauri v3; its paths need long-path support.
+      - name: Enable Windows long paths
+        shell: pwsh
+        run: |
+          New-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" `
+            -Name "LongPathsEnabled" -Value 1 -PropertyType DWORD -Force
+
       - name: Install Rust
+        id: rust-toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable
 
+      # The build target is C:/t, as upstream's; rust-cache keeps only the
+      # registry, and C:/t is cached below like upstream's nightly does.
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop -> target
-          key: main-windows
+          workspaces: . -> apps/desktop/target
+          cache-targets: false
+          key: main-windows-cef
           cache-on-failure: true
+
+      - name: Restore the CEF build target
+        id: cef-target
+        uses: actions/cache/restore@v4
+        with:
+          path: C:/t
+          key: main-cef-target-v1-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('Cargo.toml', 'apps/desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            main-cef-target-v1-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('Cargo.toml', 'apps/desktop/.cargo/config.toml') }}-
+
+      # A partly extracted cache would be trusted by cargo; start clean instead.
+      - name: Discard a partial CEF build target
+        if: steps.cef-target.outputs.cache-matched-key == ''
+        shell: pwsh
+        run: if (Test-Path C:/t) { Remove-Item -Recurse -Force C:/t }
+
+      - name: Cache CEF binaries
+        uses: actions/cache@v4
+        with:
+          # tauri-cli downloads CEF into dirs::cache_dir()/tauri-cef.
+          path: ~/AppData/Local/tauri-cef
+          key: ${{ runner.os }}-${{ runner.arch }}-cef-${{ hashFiles('Cargo.lock') }}
 
       - uses: pnpm/action-setup@v6
 
@@ -165,6 +198,9 @@ jobs:
       - name: Build the installer
         working-directory: apps/desktop
         shell: bash
+        env:
+          CARGO_TARGET_DIR: C:/t
+          CARGO_BUILD_BUILD_DIR: C:/t
         # A retry reuses the compiled output, so it only redoes the bundling.
         run: |
           for attempt in 1 2 3 4; do
@@ -178,12 +214,48 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          $setup = Get-ChildItem apps/desktop/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
-          if (-not $setup) { throw 'No NSIS installer was produced.' }
-          Copy-Item -LiteralPath $setup.FullName -Destination "dist/DMM-$env:TAG-setup.exe"
-          Copy-Item -LiteralPath apps/desktop/target/release/deadlock-mod-manager.exe -Destination "dist/DMM-$env:TAG-portable.exe"
+          $setup = @(Get-ChildItem C:/t/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "Expected one NSIS installer, found $($setup.Count)." }
+          Copy-Item -LiteralPath $setup[0].FullName -Destination "dist/DMM-$env:TAG-setup.exe"
+          # The app needs its Chromium files, so the portable build is the
+          # installer's payload as a ZIP, as upstream ships it.
+          $payload = Join-Path $env:RUNNER_TEMP 'portable'
+          New-Item -ItemType Directory -Force $payload | Out-Null
+          7z x $setup[0].FullName "-o$payload" '-x!$PLUGINSDIR' '-x!uninstall.exe'
+          if ($LASTEXITCODE) { throw 'Cannot extract the NSIS payload.' }
+          foreach ($file in 'deadlock-mod-manager.exe', 'libcef.dll', 'resources.pak', 'icudtl.dat', 'locales/en-US.pak') {
+            if ((Get-Item -LiteralPath (Join-Path $payload $file)).Length -eq 0) { throw "Empty portable file $file" }
+          }
+          Compress-Archive -Path (Join-Path $payload '*') -DestinationPath "dist/DMM-$env:TAG-portable.zip"
+          7z t "dist/DMM-$env:TAG-portable.zip"
+          if ($LASTEXITCODE) { throw 'Portable archive failed its integrity check.' }
           Copy-Item -LiteralPath LICENSE.md -Destination dist/LICENSE.md
           Copy-Item -Path .personal-repo/personal/patches/*.patch -Destination dist/
+
+      # Keep only dependency output, so a restored target never holds an old
+      # installer or app build. A failure here skips the save, not the build.
+      - name: Prune the CEF build target
+        id: cef-target-prune
+        if: steps.cef-target.outputs.cache-hit != 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $release = "C:/t/release"
+          $installerDirs = "$release/bundle", "$release/nsis"
+          $artifactDirs = $release, "$release/deps", "$release/.fingerprint", "$release/build"
+          $appEntries = { Get-ChildItem -Force -Path $artifactDirs | Where-Object Name -match '^(lib)?(deadlock[-_]mod[-_]manager|desktop_lib)([-_.]|$)' }
+          $installerDirs | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
+          & $appEntries | Remove-Item -Recurse -Force
+          if (($installerDirs | Where-Object { Test-Path $_ }) -or (& $appEntries)) {
+            Write-Error "C:/t still holds installer or app build output"
+          }
+
+      - name: Save the CEF build target
+        if: steps.cef-target-prune.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: C:/t
+          key: ${{ steps.cef-target.outputs.cache-primary-key }}
 
       # The only step that sees the signing key; it runs nothing from upstream but the Tauri CLI.
       - name: Sign the installer for the updater
