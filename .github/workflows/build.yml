@@ -242,7 +242,8 @@ jobs:
         run: |
           $release = "C:/t/release"
           $installerDirs = "$release/bundle", "$release/nsis"
-          $artifactDirs = $release, "$release/deps", "$release/.fingerprint", "$release/build"
+          # Cargo's build-dir layout may leave some of these out.
+          $artifactDirs = @($release, "$release/deps", "$release/.fingerprint", "$release/build") | Where-Object { Test-Path $_ }
           $appEntries = { Get-ChildItem -Force -Path $artifactDirs | Where-Object Name -match '^(lib)?(deadlock[-_]mod[-_]manager|desktop_lib)([-_.]|$)' }
           $installerDirs | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
           & $appEntries | Remove-Item -Recurse -Force
